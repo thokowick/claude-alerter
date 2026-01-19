@@ -42,6 +42,7 @@ func main() {
 	verboseFlag := flag.Bool("verbose", false, "Enable verbose logging")
 	hookConfigFlag := flag.Bool("hook-config", false, "Print Claude Code hook configuration")
 	listIDEsFlag := flag.Bool("list-ides", false, "List detected IDEs")
+	setIDEFlag := flag.String("set-ide", "", "Set preferred IDE (e.g., vscode, cursor, goland)")
 	openFlag := flag.String("open", "", "Open a project directory in the preferred IDE")
 
 	flag.Parse()
@@ -81,6 +82,11 @@ func main() {
 
 	if *initFlag {
 		initConfig(cfg)
+		os.Exit(0)
+	}
+
+	if *setIDEFlag != "" {
+		setPreferredIDE(cfg, *setIDEFlag)
 		os.Exit(0)
 	}
 
@@ -293,7 +299,11 @@ func testNotification(cfg *config.Config) {
 }
 
 func listInstalledIDEs() {
-	detector := ide.NewDetector("")
+	// Load config to get preferred IDE
+	cfg, _ := config.Load()
+	preferredIDE := cfg.GetPreferredIDE()
+
+	detector := ide.NewDetector(preferredIDE)
 	installed := detector.DetectInstalled()
 
 	fmt.Println("Detected IDEs:")
@@ -311,17 +321,27 @@ func listInstalledIDEs() {
 
 	for _, id := range installed {
 		info := ide.SupportedIDEs[id]
-		fmt.Printf("  ✓ %s (%s)\n", info.Name, id)
+		if id == preferredIDE {
+			fmt.Printf("  ✓ %s (%s) ← preferred\n", info.Name, id)
+		} else {
+			fmt.Printf("  ✓ %s (%s)\n", info.Name, id)
+		}
 	}
 
-	best := detector.GetBestIDE()
-	if best != ide.Unknown {
-		info := ide.SupportedIDEs[best]
-		fmt.Printf("\nDefault IDE: %s\n", info.Name)
+	// Show preferred IDE status
+	if preferredIDE != ide.Unknown {
+		info := ide.SupportedIDEs[preferredIDE]
+		fmt.Printf("\nPreferred IDE: %s\n", info.Name)
+	} else {
+		best := detector.GetBestIDE()
+		if best != ide.Unknown {
+			info := ide.SupportedIDEs[best]
+			fmt.Printf("\nDefault IDE: %s (auto-detected)\n", info.Name)
+		}
 	}
 
-	fmt.Println("\nTo set a preferred IDE, add to your config:")
-	fmt.Println(`  "preferred_ide": "vscode"`)
+	fmt.Println("\nTo set a preferred IDE:")
+	fmt.Println("  claude-alerter --set-ide <ide>")
 	fmt.Println("\nSupported values: vscode, cursor, intellij, goland, pycharm, webstorm, sublime, zed, fleet, vim, neovim, emacs")
 }
 
@@ -386,4 +406,70 @@ func printHookConfig() {
 	fmt.Println(hookConfig)
 	fmt.Println()
 	fmt.Println("Or use the /hooks command in Claude Code to configure hooks interactively.")
+}
+
+func setPreferredIDE(cfg *config.Config, ideName string) {
+	// Parse the IDE name
+	parsedIDE := ide.ParseIDE(ideName)
+
+	if parsedIDE == ide.Unknown {
+		fmt.Printf("Unknown IDE: %s\n\n", ideName)
+		fmt.Println("Supported IDEs:")
+		printSupportedIDEs()
+		os.Exit(1)
+	}
+
+	// Check if the IDE is installed
+	detector := ide.NewDetector("")
+	installed := detector.DetectInstalled()
+	isInstalled := false
+	for _, id := range installed {
+		if id == parsedIDE {
+			isInstalled = true
+			break
+		}
+	}
+
+	info := ide.SupportedIDEs[parsedIDE]
+
+	if !isInstalled {
+		fmt.Printf("Warning: %s does not appear to be installed\n", info.Name)
+		fmt.Println("The IDE will still be set as preferred, but notifications may not open correctly.")
+		fmt.Println()
+	}
+
+	// Update the config
+	cfg.PreferredIDE = string(parsedIDE)
+
+	// Save the config
+	if err := cfg.Save(); err != nil {
+		log.Fatalf("Failed to save config: %v", err)
+	}
+
+	home, _ := os.UserHomeDir()
+	fmt.Printf("✓ Preferred IDE set to: %s (%s)\n", info.Name, parsedIDE)
+	fmt.Printf("  Config saved to: %s/.claude/alerter.json\n", home)
+	fmt.Println()
+	fmt.Println("Notifications will now open projects in", info.Name)
+}
+
+func printSupportedIDEs() {
+	// List supported IDEs grouped by type
+	fmt.Println("  Code Editors:")
+	fmt.Println("    vscode    - Visual Studio Code")
+	fmt.Println("    cursor    - Cursor")
+	fmt.Println("    zed       - Zed")
+	fmt.Println("    sublime   - Sublime Text")
+	fmt.Println()
+	fmt.Println("  JetBrains IDEs:")
+	fmt.Println("    intellij  - IntelliJ IDEA")
+	fmt.Println("    goland    - GoLand")
+	fmt.Println("    pycharm   - PyCharm")
+	fmt.Println("    webstorm  - WebStorm")
+	fmt.Println("    fleet     - Fleet")
+	fmt.Println()
+	fmt.Println("  Terminal Editors:")
+	fmt.Println("    vim       - Vim")
+	fmt.Println("    neovim    - Neovim")
+	fmt.Println("    emacs     - Emacs")
 }

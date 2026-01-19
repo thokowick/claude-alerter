@@ -197,7 +197,7 @@ func (n *Notifier) sendLinuxClickableNotification(title, message, projectDir str
 	if _, err := exec.LookPath("notify-send"); err == nil {
 		// notify-send with action support varies by desktop environment
 		// We'll use the hint for default action on GNOME
-		cmd, args := n.launcher.GetOpenCommand(projectDir)
+		cmd, _ := n.launcher.GetOpenCommand(projectDir)
 		if cmd != "" {
 			// Try gdbus for better action support on GNOME
 			if _, err := exec.LookPath("gdbus"); err == nil {
@@ -240,7 +240,8 @@ func (n *Notifier) sendGnomeNotification(title, message, projectDir string) erro
 
 	// Use gdbus to send notification with action
 	// This is more complex but supports click actions on GNOME
-	script := fmt.Sprintf(`
+	// Note: gdbus action handling is complex, so we fall back to notify-send below
+	_ = fmt.Sprintf(`
 		gdbus call --session \
 			--dest=org.freedesktop.Notifications \
 			--object-path=/org/freedesktop/Notifications \
@@ -248,7 +249,7 @@ func (n *Notifier) sendGnomeNotification(title, message, projectDir string) erro
 			"Claude Code" 0 "" %q %q \
 			"['default', 'Open in IDE']" \
 			"{}" 5000
-	`, title, message)
+	`, title, message) // Keeping for future gdbus implementation
 
 	// For now, fall back to notify-send since gdbus action handling is complex
 	cmdArgs := []string{
